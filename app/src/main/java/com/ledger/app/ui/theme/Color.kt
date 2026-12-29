@@ -1,15 +1,18 @@
 package com.ledger.app.ui.theme
 
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 
-// Brand
-val LedgerPrimary = Color(0xFF2E5E4E)      // deep green — trust, money, calm
-val LedgerPrimaryDark = Color(0xFF7FCBA9)
+val isNight: Boolean
+    @Composable get() = MaterialTheme.colorScheme.surface.luminance() < .4f
 
-// Status colors used across Home & Person Profile
-val OwesMeGreen = Color(0xFF2E7D32)   // they owe me
-val IOweRed = Color(0xFFC62828)       // I owe them
-val SettledGray = Color(0xFF757575)   // settled
+val OwesMeGreen: Color
+    @Composable get() = if (isNight) Color(0xFF72E2BA) else Color(0xFF007655)
 
-val SurfaceLight = Color(0xFFFBFDF9)
-val SurfaceDark = Color(0xFF10140F)
+val IOweRed: Color
+    @Composable get() = MaterialTheme.colorScheme.error
+
+val SettledGray: Color
+    @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant

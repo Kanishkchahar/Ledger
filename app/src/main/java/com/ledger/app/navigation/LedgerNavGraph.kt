@@ -1,73 +1,36 @@
 package com.ledger.app.navigation
 
-import androidx.compose.runtime.Composable
+import android.widget.Toast
+import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavType
-import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.composable
-import androidx.navigation.compose.rememberNavController
+import androidx.navigation.compose.*
 import androidx.navigation.navArgument
-import com.ledger.app.ui.screens.AddTransactionScreen
-import com.ledger.app.ui.screens.HomeScreen
-import com.ledger.app.ui.screens.PersonProfileScreen
+import com.ledger.app.data.*
+import com.ledger.app.ui.screens.*
 import com.ledger.app.viewmodel.LedgerViewModel
 
-private object Routes {
-    const val HOME = "home"
-    const val PERSON = "person/{personId}"
-    const val ADD_TRANSACTION = "person/{personId}/transaction?editId={editId}"
-
-    fun person(id: Long) = "person/$id"
-    fun addTransaction(personId: Long, editId: Long? = null) =
-        "person/$personId/transaction?editId=${editId ?: -1}"
-}
-
 @Composable
-fun LedgerNavGraph(
-    viewModel: LedgerViewModel,
-    onExportClick: () -> Unit
-) {
-    val navController = rememberNavController()
-
-    NavHost(navController = navController, startDestination = Routes.HOME) {
-
-        composable(Routes.HOME) {
-            HomeScreen(
-                viewModel = viewModel,
-                onPersonClick = { personId -> navController.navigate(Routes.person(personId)) },
-                onExportClick = onExportClick
-            )
-        }
-
-        composable(
-            route = Routes.PERSON,
-            arguments = listOf(navArgument("personId") { type = NavType.LongType })
-        ) { backStackEntry ->
-            val personId = backStackEntry.arguments?.getLong("personId") ?: return@composable
-            PersonProfileScreen(
-                viewModel = viewModel,
-                personId = personId,
-                onBack = { navController.popBackStack() },
-                onAddTransaction = { navController.navigate(Routes.addTransaction(personId)) },
-                onEditTransaction = { txnId -> navController.navigate(Routes.addTransaction(personId, txnId)) }
-            )
-        }
-
-        composable(
-            route = Routes.ADD_TRANSACTION,
-            arguments = listOf(
-                navArgument("personId") { type = NavType.LongType },
-                navArgument("editId") { type = NavType.LongType; defaultValue = -1L }
-            )
-        ) { backStackEntry ->
-            val personId = backStackEntry.arguments?.getLong("personId") ?: return@composable
-            val editId = backStackEntry.arguments?.getLong("editId")?.takeIf { it != -1L }
-            AddTransactionScreen(
-                viewModel = viewModel,
-                personId = personId,
-                editingTransactionId = editId,
-                onDone = { navController.popBackStack() },
-                onBack = { navController.popBackStack() }
-            )
+fun LedgerNavGraph(viewModel: LedgerViewModel) {
+    val nav = rememberNavController()
+    val context = LocalContext.current
+    val settings = LocalSettings.current ?: remember { UserPreferences(context) }
+    LaunchedEffect(viewModel) {
+        viewModel.failures.collect { Toast.makeText(context,it,Toast.LENGTH_LONG).show() }
+    }
+    fun person(id: Long) = nav.navigate("person/$id")
+    fun edit(id: Long, transaction: Long = -1) = nav.navigate("edit/$id/$transaction")
+    fun back() { nav.popBackStack() }
+    CompositionLocalProvider(LocalSettings provides settings) {
+        NavHost(nav,startDestination="home") {
+            composable("home") { HomeScreen(viewModel,::person,::edit) }
+            composable("person/{id}",listOf(navArgument("id"){ type=NavType.LongType })) {
+                val id = it.arguments!!.getLong("id")
+                PersonProfileScreen(viewModel,id,::back,{ edit(id) },{ txn -> edit(id,txn) })
+            }
+            composable("edit/{id}/{txn}",listOf("id","txn").map { key -> navArgument(key) { type=NavType.LongType } }) {
+                AddTransactionScreen(viewModel,it.arguments!!.getLong("id"),it.arguments!!.getLong("txn").takeIf { n -> n>0 },::back)
+            }
         }
     }
 }

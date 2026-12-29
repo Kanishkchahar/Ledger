@@ -1,62 +1,60 @@
 package com.ledger.app.data
 
-import kotlinx.coroutines.flow.Flow
+import androidx.room.withTransaction
+import com.ledger.app.util.Formatting
+import javax.inject.Inject
 
-class LedgerRepository(private val db: LedgerDatabase) {
+class LedgerRepository @Inject constructor(val db: LedgerDatabase) {
+    val people = db.personDao()
+    val txns = db.transactionDao()
+    fun observePeople(query: String) = people.observePeopleWithBalance(query)
+    fun observePerson(id: Long) = people.observePersonWithBalance(id)
+    fun observeTransactions(id: Long, limit: Int = -1) = txns.observeForPerson(id, limit)
+    suspend fun addPerson(name: String): Long {
+        require(name.isNotBlank())
+        return people.insert(Person(name = name.trim()))
+    }
+    suspend fun getPerson(id: Long) = people.getById(id)
+    suspend fun getTransaction(id: Long) = txns.getById(id)
+    suspend fun deletePerson(person: Person) = people.update(person.copy(deleted = true))
+    suspend fun addTransaction(personId: Long, type: TransactionType, amount: Long, date: Long, note: String) =
+        save(Transaction(personId = personId, type = type, amount = amount, date = date, note = note.trim()))
 
-    private val personDao = db.personDao()
-    private val transactionDao = db.transactionDao()
+    suspend fun save(t: Transaction, image: ByteArray? = null, removeImage: Boolean = false): Long = db.withTransaction {
+        require(t.amount in 1..Formatting.MAX && people.getById(t.personId)?.deleted == false)
+        val id = if (t.id == 0L) txns.insert(t) else {
+            require(txns.getById(t.id)?.personId == t.personId)
+            txns.update(t)
+            t.id
+        }
+        if (image != null) txns.attach(Receipt(id, image)) else if (removeImage) txns.clearReceipt(id)
+        val person = requireNotNull(people.getById(t.personId))
+        if (person.due != null && people.balance(t.personId) == 0L) {
+            people.update(person.copy(due = null))
+        }
+        id
+    }
 
-    // ---- People ----
+    suspend fun split(ids: List<Long>, total: Long, note: String, account: String) = db.withTransaction {
+        require(ids.isNotEmpty() && ids.distinct().size == ids.size)
+        val shares = Formatting.split(total, ids.size + 1)
+        val now = System.currentTimeMillis()
+        ids.forEachIndexed { index, id ->
+            save(Transaction(personId=id, type=TransactionType.GAVE, amount=shares[index+1],
+                date=now, note=note, account=account, category="Split"))
+        }
+    }
 
-    fun observePeople(query: String): Flow<List<PersonWithBalance>> =
-        personDao.observePeopleWithBalance(query)
-
-    fun observePerson(personId: Long): Flow<PersonWithBalance?> =
-        personDao.observePersonWithBalance(personId)
-
-    suspend fun addPerson(name: String): Long = personDao.insert(Person(name = name.trim()))
-
-    suspend fun renamePerson(person: Person, newName: String) =
-        personDao.update(person.copy(name = newName.trim()))
-
-    suspend fun deletePerson(person: Person) = personDao.delete(person)
-
-    suspend fun getPerson(id: Long): Person? = personDao.getById(id)
-
-    // ---- Transactions ----
-
-    fun observeTransactions(personId: Long): Flow<List<Transaction>> =
-        transactionDao.observeForPerson(personId)
-
-    suspend fun addTransaction(
-        personId: Long,
-        type: TransactionType,
-        amount: Double,
-        date: Long,
-        note: String
-    ): Long = transactionDao.insert(
-        Transaction(personId = personId, type = type, amount = amount, date = date, note = note.trim())
-    )
-
-    suspend fun updateTransaction(transaction: Transaction) = transactionDao.update(transaction)
-
-    suspend fun deleteTransaction(transaction: Transaction) = transactionDao.delete(transaction)
-
-    suspend fun getTransaction(id: Long): Transaction? = transactionDao.getById(id)
-
-    // ---- Export ----
-
-    /** All transactions joined with person names, for CSV export. */
-    suspend fun getAllTransactionsForExport(): List<Pair<Person, Transaction>> {
-        val txns = transactionDao.getAll()
-        val peopleCache = HashMap<Long, Person?>()
-        return txns.mapNotNull { t ->
-            val person = peopleCache.getOrPut(t.personId) {
-                // Small dataset assumption (personal-use app) — fine to look up per row.
-                null
-            } ?: personDao.getById(t.personId).also { peopleCache[t.personId] = it }
-            person?.let { it to t }
+    suspend fun repeatDue(now: Long) = db.withTransaction {
+        txns.repeats(now).forEach { entry ->
+            val t = entry.txn
+            var next = requireNotNull(t.nextRepeat)
+            var count = 0
+            while (next <= now && count++ < 120) {
+                save(t.copy(id=0, date=next, nextRepeat=null, createdAt=now))
+                next = Formatting.nextMonth(next, t.date)
+            }
+            txns.update(t.copy(nextRepeat=next))
         }
     }
 }

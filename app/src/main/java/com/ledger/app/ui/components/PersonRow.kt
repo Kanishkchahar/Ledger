@@ -1,91 +1,73 @@
 package com.ledger.app.ui.components
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.*
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.ledger.app.data.PersonWithBalance
-import com.ledger.app.ui.theme.IOweRed
-import com.ledger.app.ui.theme.OwesMeGreen
-import com.ledger.app.ui.theme.SettledGray
+import com.ledger.app.data.*
+import com.ledger.app.ui.theme.*
 import com.ledger.app.util.Formatting
 import kotlin.math.abs
+
+val avatarColors = listOf(0xFF047657,0xFF7153BE,0xFFB95732,0xFF3269BC,0xFFAD426E,0xFF737220).map { Color(it) }
+private val pastels = listOf(0xFF8DE5BD,0xFFC6B3FF,0xFFFFB88C,0xFF96CDFF,0xFFFFA7C7,0xFFE4DF89).map { Color(it) }
+
+// Swap the default swatch with a deterministic color without changing the stored range.
+fun swatch(personId: Long, index: Int): Int {
+    val automatic = (personId % avatarColors.size).toInt()
+    return when (index) {
+        0 -> automatic
+        automatic -> 0
+        else -> index
+    }
+}
+
+@Composable
+fun Initials(person: PersonWithBalance, size: Dp = 44.dp) {
+    val index = swatch(person.id,person.color)
+    val tone = if(isNight) pastels[index] else avatarColors[index]
+    val initials = person.name.trim().split(Regex("\\s+")).take(2).joinToString("") {
+        it.take(if(it.firstOrNull()?.isHighSurrogate()==true) 2 else 1).uppercase()
+    }
+    Box(Modifier.size(size).background(tone.copy(if(isNight) .15f else .11f), CircleShape),
+        contentAlignment=Alignment.Center) {
+        Text(initials, color=tone,style=MaterialTheme.typography.titleSmall, maxLines=1)
+    }
+}
 
 @Composable
 fun PersonRow(person: PersonWithBalance, onClick: () -> Unit) {
     val statusColor = when {
-        person.balance > 0.005 -> OwesMeGreen
-        person.balance < -0.005 -> IOweRed
+        person.balance > 0 -> OwesMeGreen
+        person.balance < 0 -> IOweRed
         else -> SettledGray
     }
     val statusText = when {
-        person.balance > 0.005 -> "Owes you"
-        person.balance < -0.005 -> "You owe"
-        else -> "Settled"
+        person.balance > 0 -> tr("Owes you","लेना है")
+        person.balance < 0 -> tr("You owe","देना है")
+        else -> tr("Settled","हिसाब बराबर")
     }
-
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp)
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(16.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // Avatar circle with initial
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .background(statusColor.copy(alpha = 0.15f), CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = person.name.firstOrNull()?.uppercase() ?: "?",
-                    color = statusColor,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-
-            Column(
-                modifier = Modifier
-                    .padding(start = 12.dp)
-                    .weight(1f)
-            ) {
-                Text(text = person.name, style = MaterialTheme.typography.titleMedium)
-                Text(
-                    text = statusText,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = statusColor
-                )
-            }
-
-            Text(
-                text = if (abs(person.balance) < 0.005) "—" else Formatting.amount(abs(person.balance)),
-                style = MaterialTheme.typography.titleMedium,
-                color = statusColor,
-                fontWeight = FontWeight.SemiBold
-            )
+    Row(Modifier.fillMaxWidth().clickable(onClick=onClick).padding(horizontal=14.dp,vertical=13.dp),
+        verticalAlignment=Alignment.CenterVertically) {
+        Initials(person)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f).padding(end=6.dp)) {
+            Text(person.name,style=MaterialTheme.typography.titleSmall,maxLines=1,overflow=TextOverflow.Ellipsis)
+            Spacer(Modifier.height(3.dp))
+            Text(statusText + if(person.due != null && person.balance != 0L) " · ${Formatting.date(person.due)}" else "",
+                style=MaterialTheme.typography.bodySmall,color=SettledGray)
         }
+        if(person.balance==0L) Icon(Icons.Rounded.CheckCircleOutline,null,Modifier.size(20.dp),tint=SettledGray)
+        else Figure(money(abs(person.balance)),MaterialTheme.typography.titleMedium,statusColor,Modifier.widthIn(max=152.dp))
+        Spacer(Modifier.width(6.dp))
+        Icon(Icons.Rounded.ChevronRight,null,Modifier.size(18.dp),tint=SettledGray.copy(.65f))
     }
 }

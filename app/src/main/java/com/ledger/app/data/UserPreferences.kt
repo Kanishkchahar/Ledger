@@ -1,34 +1,23 @@
 package com.ledger.app.data
 
 import android.content.Context
-import androidx.datastore.preferences.core.booleanPreferencesKey
-import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.intPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.map
+import androidx.compose.runtime.*
 
-private val Context.dataStore by preferencesDataStore(name = "ledger_settings")
-
-/** Dark mode setting: 0 = follow system, 1 = force light, 2 = force dark. */
-class UserPreferences(private val context: Context) {
-
-    private object Keys {
-        val DARK_MODE_OVERRIDE = intPreferencesKey("dark_mode_override")
-        val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
-    }
-
-    val darkModeOverride: Flow<Int> =
-        context.dataStore.data.map { it[Keys.DARK_MODE_OVERRIDE] ?: 0 }
-
-    val dynamicColorEnabled: Flow<Boolean> =
-        context.dataStore.data.map { it[Keys.DYNAMIC_COLOR] ?: true }
-
-    suspend fun setDarkModeOverride(value: Int) {
-        context.dataStore.edit { it[Keys.DARK_MODE_OVERRIDE] = value }
-    }
-
-    suspend fun setDynamicColorEnabled(value: Boolean) {
-        context.dataStore.edit { it[Keys.DYNAMIC_COLOR] = value }
+class UserPreferences(context: Context) {
+    val prefs = context.getSharedPreferences("ledger-ui", Context.MODE_PRIVATE)
+    var mode by mutableIntStateOf(prefs.getInt("mode",0))
+    var hindi by mutableStateOf(prefs.getBoolean("hindi",false))
+    var hidden by mutableStateOf(prefs.getBoolean("hidden",false))
+    var secure by mutableStateOf(prefs.getBoolean("secure",false))
+    var lock by mutableStateOf(prefs.getBoolean("lock",false))
+    var reminders by mutableStateOf(prefs.getBoolean("reminders",false))
+    var backup by mutableStateOf(prefs.getBoolean("backup",true))
+    fun update() {
+        prefs.edit().putInt("mode",mode).putBoolean("hindi",hindi).putBoolean("hidden",hidden)
+            .putBoolean("secure",secure).putBoolean("lock",lock).putBoolean("reminders",reminders)
+            .putBoolean("backup",backup).apply()
     }
 }
+val LocalSettings = staticCompositionLocalOf<UserPreferences?> { null }
+@Composable fun tr(en: String, hi: String): String = if(LocalSettings.current?.hindi == true) hi else en
+@Composable fun money(amount: Long) = if(LocalSettings.current?.hidden == true) "₹ ••••" else com.ledger.app.util.Formatting.amount(amount)
